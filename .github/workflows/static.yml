@@ -23,11 +23,26 @@ jobs:
         run: |
           cat site-v3.zip.part-00 site-v3.zip.part-01 > /tmp/needles-site.zip
           echo 'bef0c9f6545b29fed6e17ed05dafcb77a625d55705b5a69d59be1b49e9ea383b  /tmp/needles-site.zip' | sha256sum -c -
+          echo '6175e33bb245c096924c85eb7a25697d13f1b92626c9ed60a0595b5c7d69c729  mobile-grid-v4.zip' | sha256sum -c -
           mkdir -p public
           unzip -q /tmp/needles-site.zip -d public
+          unzip -oq mobile-grid-v4.zip -d public
           test -f public/index.html
           test -f public/assets/welcome-reel.mp4
           test -f public/link-audit.json
+      - name: Verify responsive homepage in Chrome
+        run: |
+          mkdir -p /tmp/needles-layout-qa
+          ln -s "$PWD/public" /tmp/needles-layout-qa/needles-preview
+          cp mobile-grid-qa.html /tmp/needles-layout-qa/
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory /tmp/needles-layout-qa >/tmp/needles-qa-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill $server_pid 2>/dev/null || true' EXIT
+          for i in {1..20}; do curl -fsS http://127.0.0.1:8765/mobile-grid-qa.html >/dev/null && break; sleep 0.5; done
+          browser=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          timeout 90 "$browser" --headless --no-sandbox --disable-dev-shm-usage --disable-background-networking --virtual-time-budget=60000 --dump-dom http://127.0.0.1:8765/mobile-grid-qa.html > /tmp/needles-qa-result.html 2>/tmp/needles-qa-browser.log
+          grep -o '<pre id="result"[^>]*>[^<]*' /tmp/needles-qa-result.html
+          grep -q 'id="result" data-status="pass"' /tmp/needles-qa-result.html
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload website only
