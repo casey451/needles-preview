@@ -1,0 +1,64 @@
+<!doctype html><meta charset="utf-8"><title>Needles notices QA</title>
+<pre id="result" data-status="running">Running...</pre><div id="frames"></div>
+<script>
+(async()=>{
+ const result=document.getElementById('result'), mount=document.getElementById('frames');
+ const assert=(value,why)=>{if(!value)throw Error(why)}, sleep=ms=>new Promise(r=>setTimeout(r,ms));
+ const wait=async(pred,why)=>{for(let i=0;i<120;i++){if(pred())return;await sleep(100);}throw Error(why)};
+ const prefix='/needles-preview';
+ const audit=await fetch(prefix+'/notice-audit.json').then(r=>r.json());
+ const refs=audit.notices.filter(n=>n.reference);
+ const source=await Promise.all(['/','/public-information/'].map(p=>fetch(prefix+p).then(r=>r.text())));
+ const fixture=function(refs,mode){
+   const real=window.fetch.bind(window);
+   window.fetch=(url,opts)=>{
+    const u=new URL(typeof url==='string'?url:url.href,document.baseURI);
+    const match=u.pathname.match(/^\/wp-json\/wp\/v2\/pages\/(\d+)$/);
+    if(u.hostname==='cityofneedles.com'){
+     if(!match||mode==='failed')return Promise.reject(Error('QA unavailable'));
+     const id=Number(match[1]),links=refs.filter(n=>n.source===id && !(mode==='withdrawn'&&n.id==='commission-vacancies'));
+     return Promise.resolve(new Response(JSON.stringify({id,modified:'2026-12-28T10:00:00',content:{rendered:links.map(n=>'<a href="'+n.reference+'">File</a>').join('')}}),{headers:{'Content-Type':'application/json'}}));
+    }
+    return real(url,opts);
+   };
+   Date.now=()=>Date.parse(mode==='expired'?'2027-01-06T22:00:01Z':'2026-12-28T20:00:00Z');
+ };
+ const frameFor=async(html,width,mode)=>{
+  const f=document.createElement('iframe');f.width=width;f.height=900;f.style='display:block;border:0';
+  const code='('+fixture.toString()+')('+JSON.stringify(refs)+','+JSON.stringify(mode)+');';
+  f.srcdoc=html.replace('<head>','<head><script>'+code+'<\/script>');
+  mount.append(f);
+  await wait(()=>f.contentDocument?.querySelector('[data-notice-state]'),'Missing notice status '+width+' '+mode);
+  return f;
+ };
+ let runs=0;
+ for(const w of [320,390,768,1280,1440]){
+  for(const html of source){
+   const f=await frameFor(html,w,'linked'),d=f.contentDocument,win=f.contentWindow;
+   await wait(()=>d.querySelector('[data-notice="commission-vacancies"][data-notice-state="linked"]'),'Link check');
+   assert(d.documentElement.scrollWidth<=win.innerWidth,'Overflow at '+w);
+   const vacancy=d.querySelector('[data-notice="commission-vacancies"]');assert(!vacancy.hidden,'Vacancy hidden');
+   const filters=d.querySelector('[data-info-filter="notices"]');
+   if(filters){
+    filters.click();assert(d.querySelector('[data-info-kind="meetings"]').hidden,'Filter not working');
+    d.querySelector('#notice-archive summary').click();assert(d.querySelector('#notice-archive').open,'Archive not open');
+    d.querySelector('#commission-vacancies .notice-graphic summary').click();
+    const image=d.querySelector('#commission-vacancies img');await wait(()=>image.complete&&image.naturalWidth>0,'Flyer not loaded');
+   }
+   f.remove();runs++;
+  }
+ }
+ for(const [mode,state] of [['withdrawn','removed'],['expired','closed'],['failed','unavailable']]){
+  const f=await frameFor(source[1],390,mode),d=f.contentDocument;
+  await wait(()=>d.querySelector('#commission-vacancies[data-notice-state="'+state+'"]'),mode+' lifecycle');
+  const card=d.querySelector('#commission-vacancies');
+  if(mode!=='failed'){
+   assert(card.closest('#notice-archive'),'Not archived '+mode);
+   assert(!card.querySelector('[data-notice-application]'),'Stale application CTA '+mode);
+   assert(card.querySelector('a[href$="VACANCIES-NOTICE-1.pdf"]'),'Original PDF lost');
+  }else assert(!card.closest('#notice-archive'),'Unavailable incorrectly archived');
+  f.remove();runs++;
+ }
+ result.dataset.status='pass';result.textContent='PASS: '+runs+' notice layout and source-lifecycle scenarios';
+})().catch(e=>{const r=document.getElementById('result');r.dataset.status='fail';r.textContent='FAIL: '+e.message;});
+</script>
