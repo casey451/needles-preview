@@ -1,0 +1,38 @@
+name: Publish Needles preview
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Reassemble and verify website
+        run: |
+          cat site.zip.part-00 site.zip.part-01 > /tmp/needles-site.zip
+          echo 'e06386da7a566ba1cb98d7b30cd993b4faa67a429056a74fc80935bb5e466bd4  /tmp/needles-site.zip' | sha256sum -c -
+          mkdir -p public
+          unzip -q /tmp/needles-site.zip -d public
+          test -f public/index.html
+          test -f public/assets/welcome-reel.mp4
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+      - name: Upload website only
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
