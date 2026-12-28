@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Homepage shortcut layout checks</title>
+<style>body{font:15px system-ui;margin:0}iframe{display:block;border:0;height:260px}pre{white-space:pre-wrap}</style></head>
+<body><h1>Homepage shortcut layout checks</h1><pre id="result" data-status="pending">PENDING</pre>
+<script>
+const scenarios = [
+  [320,100,4],[360,100,4],[375,100,4],[390,100,4],[412,100,4],
+  [430,100,4],[480,100,4],[768,100,4],[1440,100,8],
+  [390,125,2],[390,200,2],
+];
+const expected = ['Bill Pay','Hiring Now','Agendas & Minutes','Open Bids / RFPs',
+  'Municipal Code','Things To Do','Short-Term Rentals','All Services'];
+const result = document.getElementById('result');
+async function check([width,size,cols]){
+  const frame = document.createElement('iframe');
+  frame.width = width;
+  frame.title = width+'px, '+size+'%';
+  // Do not run site scripts, or make live city-feed requests, during the layout test.
+  frame.sandbox = 'allow-same-origin';
+  const loaded = new Promise((resolve,reject)=>{
+    frame.onload=resolve;
+    setTimeout(()=>reject(Error('frame load timeout')),12000);
+  });
+  frame.src='/needles-preview/';
+  document.body.append(frame);
+  try {
+    await loaded;
+    const doc=frame.contentDocument, root=doc.documentElement;
+    root.classList.toggle('large',size>100);
+    root.classList.toggle('jumbo',size>=150);
+    root.style.fontSize=size+'%';
+    await doc.fonts.ready;
+    const win=frame.contentWindow,grid=doc.querySelector('.home-shortcuts');
+    const links=[...grid.querySelectorAll(':scope > a')];
+    const labels=links.map(a=>a.innerText.trim().replace(/\s+/g,' '));
+    const rs=links.map(a=>a.getBoundingClientRect());
+    const rows=new Set(rs.map(r=>Math.round(r.top)));
+    const firstRow=rs.filter(r=>Math.abs(r.top-rs[0].top)<1).length;
+    const cssCols=win.getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+    const errors=[];
+    if(JSON.stringify(labels)!==JSON.stringify(expected))errors.push('shortcut list or order incorrect');
+    if(firstRow!==cols||cssCols!==cols||rows.size!==8/cols)errors.push('expected '+cols+' columns, got '+cssCols+' / '+firstRow+'; '+rows.size+' rows');
+    for(const [i,r] of rs.entries()){
+      const a=links[i],label=a.querySelector('span'),lr=label.getBoundingClientRect();
+      const border=grid.getBoundingClientRect();
+      if(r.width<44||r.height<44)errors.push(labels[i]+' target below 44px');
+      if(r.right>border.right+1||r.left<border.left-1||lr.right>r.right+1||lr.left<r.left-1||lr.bottom>r.bottom+1)errors.push(labels[i]+' overflow');
+      if(parseFloat(win.getComputedStyle(label).fontSize)<14)errors.push(labels[i]+' label smaller than 14px');
+    }
+    return {width,size,cols,rows:rows.size,minTouchWidth:Math.round(Math.min(...rs.map(r=>r.width))),minTouchHeight:Math.round(Math.min(...rs.map(r=>r.height))),errors};
+  } catch(e) {return {width,size,errors:[String(e)]}} finally {frame.remove()}
+}
+(async()=>{
+  const reports=[];
+  for(const scenario of scenarios)reports.push(await check(scenario));
+  const passed=reports.every(r=>r.errors.length===0);
+  result.dataset.status=passed?'pass':'fail';
+  result.textContent=(passed?'PASS':'FAIL')+' '+JSON.stringify(reports);
+})();
+</script></body></html>
