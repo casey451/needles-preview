@@ -1,0 +1,38 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Homepage civic updates alignment checks</title>
+<style>body{font:15px system-ui;margin:0}iframe{display:block;border:0;height:840px}pre{white-space:pre-wrap}</style>
+<h1>Homepage civic updates alignment checks</h1><pre id="result" data-status="pending">PENDING</pre>
+<script>
+const cases=[[320,100,true],[390,100,true],[768,100,true],[928,100,true],[929,100,false],[960,100,false],[1024,100,false],[1100,100,false],[1280,100,false],[1440,100,false],[390,125,true],[390,200,true],[1024,125,false],[1440,200,true]];
+const result=document.querySelector('#result');
+const check=async([width,size,stacked])=>{
+ const f=document.createElement('iframe');f.width=width;f.sandbox='allow-same-origin';f.title=width+'px, '+size+'%';
+ const loaded=new Promise((resolve,reject)=>{f.onload=resolve;setTimeout(()=>reject(Error('frame load timeout')),12000)});
+ f.src='/needles-preview/';document.body.append(f);
+ try {
+  await loaded;const d=f.contentDocument,w=f.contentWindow;
+  d.documentElement.classList.toggle('large',size>100);d.documentElement.classList.toggle('jumbo',size>=150);d.documentElement.style.fontSize=size+'%';
+  await d.fonts.ready;
+  const a=d.querySelector('#home-news-heading'),b=d.querySelector('#home-meetings-heading'),notice=d.querySelector('.notice-home .notice-teaser'),agenda=d.querySelector('.home-updates .agenda');
+  const errors=[],r=e=>e.getBoundingClientRect(),near=(x,y)=>Math.abs(x-y)<=1.5;
+  const first=[r(a),r(b),r(notice),r(agenda)];
+  const verify=()=>{
+   const [h1,h2,c1,c2]=[r(a),r(b),r(notice),r(agenda)];
+   if(!near(h1.left,c1.left)||!near(h2.left,c2.left))errors.push('heading/card left edges differ');
+   if(c1.top<h1.bottom||c2.top<h2.bottom)errors.push('heading/card overlap');
+   if(stacked){if(!near(h1.left,h2.left)||h2.top<r(d.querySelector('.update-body')).bottom)errors.push('stack order incorrect');}
+   else {if(!near(h1.top,h2.top)||!near(c1.top,c2.top)||c1.right>=c2.left)errors.push('desktop heading/card alignment incorrect');}
+   const wrap=r(d.querySelector('.home-updates'));
+   for(const x of [h1,h2,c1,c2])if(x.left<wrap.left-1||x.right>wrap.right+1)errors.push('section overflow');
+  };
+  verify();
+  // Make a notice much taller: desktop card must not shift down when new information arrives.
+  const p=notice.querySelector('p:not(.notice-meta)')||notice.querySelector('p');
+  p.textContent+=' Additional published details for a variable length notice.'.repeat(15);
+  verify();
+  if(!stacked&&!near(first[3].top,r(agenda).top))errors.push('calendar moved with taller notice');
+  if(d.documentElement.scrollWidth>w.innerWidth+1)errors.push('page horizontally overflows');
+  return {width,size,stacked,headerDelta:Math.round(first[0].top-first[1].top),cardDelta:Math.round(first[2].top-first[3].top),errors};
+ }catch(e){return {width,size,errors:[String(e)]}}finally{f.remove()}
+};
+(async()=>{const reports=[];for(const c of cases)reports.push(await check(c));const pass=reports.every(x=>!x.errors.length);result.dataset.status=pass?'pass':'fail';result.textContent=(pass?'PASS ':'FAIL ')+JSON.stringify(reports)})()
+</script></html>
