@@ -23,10 +23,10 @@ jobs:
         run: |
           cat site-v3.zip.part-00 site-v3.zip.part-01 > /tmp/needles-site.zip
           echo 'bef0c9f6545b29fed6e17ed05dafcb77a625d55705b5a69d59be1b49e9ea383b  /tmp/needles-site.zip' | sha256sum -c -
-          echo '5eb7db5ac87c144473bc424517870420c903e8590180e1bc68be3581ce4e65d6  notice-v6.zip' | sha256sum -c -
+          echo 'd75dd08d97ef998e73833be45b6fa7e6f088c6146aa41a6edf0c75f162de97da  alignment-v7.zip' | sha256sum -c -
           mkdir -p public
           unzip -q /tmp/needles-site.zip -d public
-          unzip -oq notice-v6.zip -d public
+          unzip -oq alignment-v7.zip -d public
           test -f public/index.html
           test -f public/assets/welcome-reel.mp4
           test -f public/link-audit.json
@@ -36,13 +36,13 @@ jobs:
         run: |
           mkdir -p /tmp/needles-layout-qa
           ln -s "$PWD/public" /tmp/needles-layout-qa/needles-preview
-          cp desktop-grid-qa.html notice-browser-qa.html /tmp/needles-layout-qa/
+          cp desktop-grid-qa.html notice-browser-qa.html home-alignment-qa.html /tmp/needles-layout-qa/
           python3 -m http.server 8765 --bind 127.0.0.1 --directory /tmp/needles-layout-qa >/tmp/needles-qa-server.log 2>&1 &
           server_pid=$!
           trap 'kill $server_pid 2>/dev/null || true' EXIT
           for i in {1..20}; do curl -fsS http://127.0.0.1:8765/desktop-grid-qa.html >/dev/null && break; sleep 0.5; done
           browser=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
-          for test in desktop-grid-qa notice-browser-qa; do
+          for test in desktop-grid-qa notice-browser-qa home-alignment-qa; do
             timeout 120 "$browser" --headless --no-sandbox --disable-dev-shm-usage --disable-background-networking --virtual-time-budget=90000 --dump-dom "http://127.0.0.1:8765/$test.html" > "/tmp/$test-result.html" 2>"/tmp/$test-browser.log"
             grep -o '<pre id="result"[^>]*>[^<]*' "/tmp/$test-result.html"
             grep -q 'id="result" data-status="pass"' "/tmp/$test-result.html"
